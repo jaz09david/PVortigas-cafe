@@ -86,7 +86,7 @@ function csv(){const L=S.orders.filter(o=>day(o.id)==sd&&o.status!='Voided');con
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.map(x=>x.map(c=>'"'+String(c||'').replace(/"/g,'""')+'"').join(',')).join('\n')]));a.download='sales-'+sd+'.csv';a.click()}
 // ---- settings ----
 let tmr;const pushMenu=()=>{save();clearTimeout(tmr);tmr=setTimeout(()=>api({a:'settings',menu:S.menu}),800)};
-function settings(){return `<h3>Menu</h3>${S.menu.map((m,i)=>`<div class=row><input value="${esc(m.name)}" onchange="S.menu[${i}].name=this.value;pushMenu()"><input type=number style="width:90px" value="${m.price}" onchange="S.menu[${i}].price=+this.value;pushMenu()"><button class="btn s r" onclick="S.menu.splice(${i},1);pushMenu();render()">✕</button></div>`).join('')}
+function settings(){return `<h3>Menu</h3><div class=row><small>☑ = available today (unticked items are hidden from the Order screen)</small></div><div class=row><button class='btn s g' onclick="S.menu.forEach(m=>m.off=false);pushMenu();render()">All on</button><button class='btn s g' onclick="S.menu.forEach(m=>m.off=true);pushMenu();render()">All off</button></div>${S.menu.map((m,i)=>`<div class=row><input type=checkbox style="width:26px;height:26px" ${m.off?'':'checked'} onchange="S.menu[${i}].off=!this.checked;pushMenu()"><input value="${esc(m.name)}" onchange="S.menu[${i}].name=this.value;pushMenu()"><input type=number style="width:90px" value="${m.price}" onchange="S.menu[${i}].price=+this.value;pushMenu()"><button class="btn s r" onclick="S.menu.splice(${i},1);pushMenu();render()">✕</button></div>`).join('')}
 <button class="btn g" onclick="S.menu.push({id:'m'+Date.now(),name:'New item',price:0});pushMenu();render()">+ Add menu item</button>
 <h3>E-wallet QR</h3>${S.qr?`<img src="${S.qr}" style="max-width:160px"><br>`:''}<input type=file accept="image/*" onchange="qr(this.files[0])">
 <h3>Shared sync (Google Sheet link)</h3><small>Paste the Web App URL from the setup guide so all phones share orders.</small>
@@ -94,7 +94,7 @@ function settings(){return `<h3>Menu</h3>${S.menu.map((m,i)=>`<div class=row><in
 function qr(f){if(!f)return;const im=new Image();im.onload=()=>{const k=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);S.qr=c.toDataURL('image/jpeg',.85);save();api({a:'settings',menu:S.menu,qr:S.qr});render()};im.src=URL.createObjectURL(f)}
 // ---- shell ----
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
-$('#v').innerHTML=tab=='order'?`<div class=grid>${S.menu.map(m=>`<button class=item onclick="add('${m.id}')"><b>${esc(m.name)}</b><small>${fmt(m.price)}</small>${cart[m.id]?`<i>${cart[m.id]}</i>`:''}</button>`).join('')}</div>`:tab=='queue'?queue():tab=='sales'?sales():settings();
+$('#v').innerHTML=tab=='order'?`<div class=grid>${S.menu.filter(m=>!m.off).map(m=>`<button class=item onclick="add('${m.id}')"><b>${esc(m.name)}</b><small>${fmt(m.price)}</small>${cart[m.id]?`<i>${cart[m.id]}</i>`:''}</button>`).join('')}</div>`:tab=='queue'?queue():tab=='sales'?sales():settings();
 $('#bar').innerHTML=tab=='order'&&cnt()?`<button class=btn onclick="review()">Review order (${cnt()}) · ${fmt(total())}</button>`:''}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
 render();S.url?pull():0;
