@@ -48,6 +48,8 @@ const total=()=>S.menu.reduce((s,m)=>s+(cart[m.id]||0)*m.price,0),cnt=()=>Object
 async function api(b){if(!S.url)return;try{await fetch(S.url,{method:'POST',body:JSON.stringify(b)});$('#sy').textContent='Synced ✓'}catch(e){$('#sy').textContent='Sync failed ⚠'}}
 async function pull(){if(!S.url)return;try{const r=await(await fetch(S.url)).json();S.orders=r.orders;if(r.menu&&r.menu.length)S.menu=r.menu;if(r.qr)S.qr=r.qr;save();$('#sy').textContent='Synced ✓';if(tab=='queue'||tab=='sales')render()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
 setInterval(()=>{if(!$('#md').hidden)return;pull()},6000);
+async function link(v){S.url=v.trim();save();if(!S.url){$('#sy').textContent='Offline mode';return}
+try{const r=await(await fetch(S.url)).json();if(!r.menu||!r.menu.length)await api({a:'settings',menu:S.menu,qr:S.qr});await pull()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
 // ---- order ----
 const add=id=>{cart[id]=(cart[id]||0)+1;render()},chg=(id,d)=>{cart[id]=(cart[id]||0)+d;if(cart[id]<=0)delete cart[id];cnt()?review():closeMd();render()};
 const closeMd=()=>{$('#md').hidden=true};
@@ -88,12 +90,12 @@ function settings(){return `<h3>Menu</h3>${S.menu.map((m,i)=>`<div class=row><in
 <button class="btn g" onclick="S.menu.push({id:'m'+Date.now(),name:'New item',price:0});pushMenu();render()">+ Add menu item</button>
 <h3>E-wallet QR</h3>${S.qr?`<img src="${S.qr}" style="max-width:160px"><br>`:''}<input type=file accept="image/*" onchange="qr(this.files[0])">
 <h3>Shared sync (Google Sheet link)</h3><small>Paste the Web App URL from the setup guide so all phones share orders.</small>
-<input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="S.url=this.value.trim();save();api({a:'settings',menu:S.menu,qr:S.qr}).then(pull)">`}
+<input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="link(this.value)">`}
 function qr(f){if(!f)return;const im=new Image();im.onload=()=>{const k=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);S.qr=c.toDataURL('image/jpeg',.85);save();api({a:'settings',menu:S.menu,qr:S.qr});render()};im.src=URL.createObjectURL(f)}
 // ---- shell ----
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
 $('#v').innerHTML=tab=='order'?`<div class=grid>${S.menu.map(m=>`<button class=item onclick="add('${m.id}')"><b>${esc(m.name)}</b><small>${fmt(m.price)}</small>${cart[m.id]?`<i>${cart[m.id]}</i>`:''}</button>`).join('')}</div>`:tab=='queue'?queue():tab=='sales'?sales():settings();
 $('#bar').innerHTML=tab=='order'&&cnt()?`<button class=btn onclick="review()">Review order (${cnt()}) · ${fmt(total())}</button>`:''}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
-render();pull();
+render();S.url?pull():0;
 </script></body></html>
