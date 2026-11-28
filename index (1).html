@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6b3f1d"><title>Church Cafeteria Orders</title>
+<style>
+:root{--c:#6b3f1d;--a:#c98b4b;--bg:#faf6f1;--ok:#2e7d32;--w:#e69100;--r:#c62828}
+*{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif}
+body{background:var(--bg);color:#2b1d12;padding-bottom:140px}
+header{background:var(--c);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;position:sticky;top:0;z-index:5}
+#v{padding:12px;max-width:640px;margin:auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd;z-index:5}
+nav button{flex:1;padding:12px 4px;border:0;background:none;font-size:13px}
+nav button.on{color:var(--c);font-weight:700;border-top:3px solid var(--c)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.item{position:relative;background:#fff;border:1px solid #e3d6c8;border-radius:12px;padding:14px 8px;text-align:left;display:flex;flex-direction:column;gap:4px;font-size:15px}
+.item i{position:absolute;top:6px;right:8px;background:var(--c);color:#fff;border-radius:99px;padding:1px 8px;font-style:normal;font-size:13px}
+.card{background:#fff;border:1px solid #e3d6c8;border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0}
+.btn{background:var(--c);color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:16px;width:100%}
+.btn.s{width:auto;padding:8px 12px;font-size:14px}.btn.g{background:#eee;color:#222}.btn.ok{background:var(--ok)}.btn.r{background:var(--r)}
+input,select{padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px;width:100%}
+.pills{display:flex;gap:6px;margin:8px 0}.pills button{flex:1;padding:10px;border-radius:99px;border:1px solid var(--c);background:#fff}.pills .on{background:var(--c);color:#fff}
+.bar{position:fixed;bottom:50px;left:0;right:0;padding:8px 12px;z-index:4;max-width:640px;margin:auto}
+.modal[hidden]{display:none}
+.modal{position:fixed;inset:0;background:#0007;z-index:9;display:flex;align-items:flex-end;justify-content:center}
+.modal>div{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#eee}.P{background:#fff0d0;color:#8a5a00}.S{background:#d9f2db;color:var(--ok)}.V{background:#fde0e0;color:var(--r)}
+.big{font-size:28px;font-weight:800}h3{margin:10px 0 6px}small{color:#777}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}td:last-child,th:last-child,td:nth-child(2){text-align:right}
+</style></head><body>
+<header><b>☕ Church Cafeteria</b><span id="sy">Offline mode</span></header>
+<main id="v"></main><div id="bar" class="bar"></div>
+<nav><button data-t="order">🧾 Order</button><button data-t="queue">⏱ Queue</button><button data-t="sales">📊 Sales</button><button data-t="set">⚙️ Settings</button></nav>
+<div id="md" class="modal" hidden></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S=JSON.parse(localStorage.cos||'null')||{menu:[
+{id:'a1',name:'Brewed Coffee',price:40},{id:'a2',name:'Iced Coffee',price:60},{id:'a3',name:'Milk Tea',price:55},
+{id:'a4',name:'Sandwich',price:45},{id:'a5',name:'Pasta',price:70},{id:'a6',name:'Rice Meal',price:80},{id:'a7',name:'Cake Slice',price:65},{id:'a8',name:'Bottled Water',price:20}],orders:[],qr:'',url:''};
+let tab='order',cart={},cust='',pay='cash',tend='',qf='Preparing',sd='';
+const save=()=>localStorage.cos=JSON.stringify(S);
+const fmt=n=>'₱'+Number(n).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const day=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,0)+'-'+String(d.getDate()).padStart(2,0)};
+const tm=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+sd=day(Date.now());
+const total=()=>S.menu.reduce((s,m)=>s+(cart[m.id]||0)*m.price,0),cnt=()=>Object.values(cart).reduce((a,b)=>a+b,0);
+// ---- sync with Google Sheet (optional) ----
+async function api(b){if(!S.url)return;try{await fetch(S.url,{method:'POST',body:JSON.stringify(b)});$('#sy').textContent='Synced ✓'}catch(e){$('#sy').textContent='Sync failed ⚠'}}
+async function pull(){if(!S.url)return;try{const r=await(await fetch(S.url)).json();S.orders=r.orders;if(r.menu&&r.menu.length)S.menu=r.menu;if(r.qr)S.qr=r.qr;save();$('#sy').textContent='Synced ✓';if(tab=='queue'||tab=='sales')render()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
+setInterval(()=>{if(!$('#md').hidden)return;pull()},6000);
+async function link(v){S.url=v.trim();save();if(!S.url){$('#sy').textContent='Offline mode';return}
+try{const r=await(await fetch(S.url)).json();if(!r.menu||!r.menu.length)await api({a:'settings',menu:S.menu,qr:S.qr});await pull()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
+// ---- order ----
+const add=id=>{cart[id]=(cart[id]||0)+1;render()},chg=(id,d)=>{cart[id]=(cart[id]||0)+d;if(cart[id]<=0)delete cart[id];cnt()?review():closeMd();render()};
+const closeMd=()=>{$('#md').hidden=true};
+function review(){const t=total(),ch=(Number(tend)||0)-t;
+$('#md').hidden=false;$('#md').innerHTML=`<div><h3>Confirm order with customer</h3>
+${S.menu.filter(m=>cart[m.id]).map(m=>`<div class=row><span>${esc(m.name)}</span><span><button class="btn s g" onclick="chg('${m.id}',-1)">−</button> ${cart[m.id]} <button class="btn s g" onclick="chg('${m.id}',1)">+</button> &nbsp;${fmt(cart[m.id]*m.price)}</span></div>`).join('')}
+<div class=row><b>TOTAL</b><span class=big>${fmt(t)}</span></div>
+<input id=cu placeholder="Customer name / table (optional)" value="${esc(cust)}" oninput="cust=this.value">
+<div class=pills><button class="${pay=='cash'?'on':''}" onclick="pay='cash';review()">💵 Cash</button><button class="${pay=='ewallet'?'on':''}" onclick="pay='ewallet';review()">📱 E-wallet</button></div>
+${pay=='cash'?`<input id=te type=number inputmode=decimal placeholder="Cash received" value="${tend}" oninput="tend=this.value;$('#chg').textContent=tend?(tend-total()>=0?'Change: '+fmt(tend-total()):'Short by '+fmt(total()-tend)):''"><p id=chg class=big style="font-size:20px"></p>`
+:`<div style="text-align:center">${S.qr?`<img src="${S.qr}" style="max-width:260px;width:100%"><p>Scan to pay <b>${fmt(t)}</b></p>`:'<p>No QR yet. Add it in ⚙️ Settings.</p>'}</div>`}
+<div class=row><button class="btn g" onclick="closeMd()">Back</button><button class="btn ok" onclick="place()">✔ Confirm &amp; paid</button></div></div>`}
+function place(){const t=total();if(pay=='cash'&&tend&&Number(tend)<t)return alert('Cash received is less than the total.');
+const o={id:Date.now(),when:new Date().toLocaleString(),customer:cust,items:S.menu.filter(m=>cart[m.id]).map(m=>({n:m.name,p:m.price,q:cart[m.id]})),total:t,method:pay,tendered:pay=='cash'?(Number(tend)||t):t,status:'Preparing'};
+S.orders.push(o);save();api({a:'add',o});cart={};cust='';tend='';closeMd();tab='queue';render()}
+// ---- queue ----
+const todays=()=>S.orders.filter(o=>day(o.id)==day(Date.now())).sort((a,b)=>a.id-b.id);
+function setSt(id,st){const o=S.orders.find(x=>x.id==id);if(st=='Voided'&&!confirm('Void this order? It will not count in sales.'))return;o.status=st;save();api({a:'status',id,status:st});render()}
+function queue(){const L=todays();const f=L.filter(o=>qf=='All'||o.status==qf).reverse();
+return `<div class=pills>${['Preparing','Served','All'].map(x=>`<button class="${qf==x?'on':''}" onclick="qf='${x}';render()">${x} (${L.filter(o=>x=='All'||o.status==x).length})</button>`).join('')}</div>`+
+(f.map(o=>`<div class=card><div class=row><b>#${L.indexOf(o)+1} ${esc(o.customer||'')}</b><span class="tag ${o.status[0]}">${o.status}</span></div>
+<small>${tm(o.id)} · ${o.method=='cash'?'Cash':'E-wallet'}</small><div>${o.items.map(i=>`${i.q}× ${esc(i.n)}`).join('<br>')}</div>
+<div class=row><b>${fmt(o.total)}</b><span>${o.status=='Preparing'?`<button class="btn s ok" onclick="setSt(${o.id},'Served')">Mark Served</button>`:o.status=='Served'?`<button class="btn s g" onclick="setSt(${o.id},'Preparing')">Undo</button>`:''}
+${o.status!='Voided'?`<button class="btn s r" onclick="setSt(${o.id},'Voided')">Void</button>`:''}</span></div></div>`).join('')||'<p>No orders here yet.</p>')}
+// ---- sales ----
+function sales(){const L=S.orders.filter(o=>day(o.id)==sd&&o.status!='Voided'),sum=f=>L.filter(f).reduce((s,o)=>s+o.total,0),it={};
+L.forEach(o=>o.items.forEach(i=>{it[i.n]=it[i.n]||{q:0,a:0};it[i.n].q+=i.q;it[i.n].a+=i.q*i.p}));
+return `<input type=date value="${sd}" onchange="sd=this.value;render()">
+<div class=card><small>Total sales</small><div class=big>${fmt(sum(()=>1))}</div><small>${L.length} orders</small>
+<div class=row><span>💵 Cash (for deposit)</span><b>${fmt(sum(o=>o.method=='cash'))}</b></div><div class=row><span>📱 E-wallet</span><b>${fmt(sum(o=>o.method=='ewallet'))}</b></div></div>
+<div class=card><table><tr><th>Item</th><th>Qty</th><th>Amount</th></tr>${Object.entries(it).map(([n,v])=>`<tr><td>${esc(n)}</td><td>${v.q}</td><td>${fmt(v.a)}</td></tr>`).join('')||'<tr><td>No sales</td></tr>'}</table></div>
+<button class="btn g" onclick="csv()">⬇ Download this day (CSV)</button>`}
+function csv(){const L=S.orders.filter(o=>day(o.id)==sd&&o.status!='Voided');const r=[['Time','Customer','Items','Method','Total']].concat(L.map(o=>[tm(o.id),o.customer,o.items.map(i=>i.q+'x '+i.n).join('; '),o.method,o.total]));
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.map(x=>x.map(c=>'"'+String(c||'').replace(/"/g,'""')+'"').join(',')).join('\n')]));a.download='sales-'+sd+'.csv';a.click()}
+// ---- settings ----
+let tmr;const pushMenu=()=>{save();clearTimeout(tmr);tmr=setTimeout(()=>api({a:'settings',menu:S.menu}),800)};
+function settings(){return `<h3>Menu</h3><div class=row><small>☑ = available today (unticked items are hidden from the Order screen)</small></div><div class=row><button class='btn s g' onclick="S.menu.forEach(m=>m.off=false);pushMenu();render()">All on</button><button class='btn s g' onclick="S.menu.forEach(m=>m.off=true);pushMenu();render()">All off</button></div>${S.menu.map((m,i)=>`<div class=row><input type=checkbox style="width:26px;height:26px" ${m.off?'':'checked'} onchange="S.menu[${i}].off=!this.checked;pushMenu()"><input value="${esc(m.name)}" onchange="S.menu[${i}].name=this.value;pushMenu()"><input type=number style="width:90px" value="${m.price}" onchange="S.menu[${i}].price=+this.value;pushMenu()"><button class="btn s r" onclick="S.menu.splice(${i},1);pushMenu();render()">✕</button></div>`).join('')}
+<button class="btn g" onclick="S.menu.push({id:'m'+Date.now(),name:'New item',price:0});pushMenu();render()">+ Add menu item</button>
+<h3>E-wallet QR</h3>${S.qr?`<img src="${S.qr}" style="max-width:160px"><br>`:''}<input type=file accept="image/*" onchange="qr(this.files[0])">
+<h3>Shared sync (Google Sheet link)</h3><small>Paste the Web App URL from the setup guide so all phones share orders.</small>
+<input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="link(this.value)">`}
+function qr(f){if(!f)return;const im=new Image();im.onload=()=>{const k=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);S.qr=c.toDataURL('image/jpeg',.85);save();api({a:'settings',menu:S.menu,qr:S.qr});render()};im.src=URL.createObjectURL(f)}
+// ---- shell ----
+function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
+$('#v').innerHTML=tab=='order'?`<div class=grid>${S.menu.filter(m=>!m.off).map(m=>`<button class=item onclick="add('${m.id}')"><b>${esc(m.name)}</b><small>${fmt(m.price)}</small>${cart[m.id]?`<i>${cart[m.id]}</i>`:''}</button>`).join('')}</div>`:tab=='queue'?queue():tab=='sales'?sales():settings();
+$('#bar').innerHTML=tab=='order'&&cnt()?`<button class=btn onclick="review()">Review order (${cnt()}) · ${fmt(total())}</button>`:''}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+render();S.url?pull():0;
+</script></body></html>
