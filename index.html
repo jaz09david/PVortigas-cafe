@@ -26,6 +26,7 @@ input,select{padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px
 .modal>div{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
 .tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#eee}.P{background:#fff0d0;color:#8a5a00}.S{background:#d9f2db;color:var(--ok)}.V{background:#fde0e0;color:var(--r)}
 .big{font-size:28px;font-weight:800}h3{margin:10px 0 6px}small{color:#777}
+.cal7{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal{border:1px solid #e3d6c8;background:#fff;border-radius:8px;padding:6px 0;font-size:14px;display:flex;flex-direction:column;align-items:center;min-height:46px}.cal small{font-size:10px;color:var(--c)}.cal.on{background:var(--c);color:#fff}.cal.on small{color:#fff}
 table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}td:last-child,th:last-child,td:nth-child(2){text-align:right}
 </style></head><body>
 <header><b>☕ Church Cafeteria</b><span id="sy">Offline mode</span></header>
@@ -37,7 +38,7 @@ const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&'
 let S=JSON.parse(localStorage.cos||'null')||{menu:[
 {id:'a1',name:'Brewed Coffee',price:40},{id:'a2',name:'Iced Coffee',price:60},{id:'a3',name:'Milk Tea',price:55},
 {id:'a4',name:'Sandwich',price:45},{id:'a5',name:'Pasta',price:70},{id:'a6',name:'Rice Meal',price:80},{id:'a7',name:'Cake Slice',price:65},{id:'a8',name:'Bottled Water',price:20}],orders:[],qr:'',url:''};
-let tab='order',cart={},cust='',pay='cash',tend='',qf='Preparing',sd='';
+let tab='order',cart={},cust='',pay='cash',tend='',dn='',qf='Preparing',sd='';
 const save=()=>localStorage.cos=JSON.stringify(S);
 const fmt=n=>'₱'+Number(n).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
 const day=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,0)+'-'+String(d.getDate()).padStart(2,0)};
@@ -53,18 +54,22 @@ try{const r=await(await fetch(S.url)).json();if(!r.menu||!r.menu.length)await ap
 // ---- order ----
 const add=id=>{cart[id]=(cart[id]||0)+1;render()},chg=(id,d)=>{cart[id]=(cart[id]||0)+d;if(cart[id]<=0)delete cart[id];cnt()?review():closeMd();render()};
 const closeMd=()=>{$('#md').hidden=true};
-function review(){const t=total(),ch=(Number(tend)||0)-t;
+function upd(){const due=total()+(Number(dn)||0);$('#due').textContent=fmt(due);const c=$('#chg'),q=$('#qa');if(q)q.textContent=fmt(due);if(c)c.textContent=tend?(tend-due>=0?'Change: '+fmt(tend-due):'Short by '+fmt(due-tend)):''}
+function review(){const t=total(),due=t+(Number(dn)||0);
 $('#md').hidden=false;$('#md').innerHTML=`<div><h3>Confirm order with customer</h3>
 ${S.menu.filter(m=>cart[m.id]).map(m=>`<div class=row><span>${esc(m.name)}</span><span><button class="btn s g" onclick="chg('${m.id}',-1)">−</button> ${cart[m.id]} <button class="btn s g" onclick="chg('${m.id}',1)">+</button> &nbsp;${fmt(cart[m.id]*m.price)}</span></div>`).join('')}
-<div class=row><b>TOTAL</b><span class=big>${fmt(t)}</span></div>
+<div class=row><b>Order total</b><b>${fmt(t)}</b></div>
 <input id=cu placeholder="Customer name / table (optional)" value="${esc(cust)}" oninput="cust=this.value">
+<input type=number inputmode=decimal style="margin-top:6px" placeholder="❤️ Donation / extra (optional)" value="${dn}" oninput="dn=this.value;upd()">
+<div class=row><b>TO COLLECT</b><span class=big id=due>${fmt(due)}</span></div>
 <div class=pills><button class="${pay=='cash'?'on':''}" onclick="pay='cash';review()">💵 Cash</button><button class="${pay=='ewallet'?'on':''}" onclick="pay='ewallet';review()">📱 E-wallet</button></div>
-${pay=='cash'?`<input id=te type=number inputmode=decimal placeholder="Cash received" value="${tend}" oninput="tend=this.value;$('#chg').textContent=tend?(tend-total()>=0?'Change: '+fmt(tend-total()):'Short by '+fmt(total()-tend)):''"><p id=chg class=big style="font-size:20px"></p>`
-:`<div style="text-align:center">${S.qr?`<img src="${S.qr}" style="max-width:260px;width:100%"><p>Scan to pay <b>${fmt(t)}</b></p>`:'<p>No QR yet. Add it in ⚙️ Settings.</p>'}</div>`}
-<div class=row><button class="btn g" onclick="closeMd()">Back</button><button class="btn ok" onclick="place()">✔ Confirm &amp; paid</button></div></div>`}
-function place(){const t=total();if(pay=='cash'&&tend&&Number(tend)<t)return alert('Cash received is less than the total.');
-const o={id:Date.now(),when:new Date().toLocaleString(),customer:cust,items:S.menu.filter(m=>cart[m.id]).map(m=>({n:m.name,p:m.price,q:cart[m.id]})),total:t,method:pay,tendered:pay=='cash'?(Number(tend)||t):t,status:'Preparing'};
-S.orders.push(o);save();api({a:'add',o});cart={};cust='';tend='';closeMd();tab='queue';render()}
+${pay=='cash'?`<input id=te type=number inputmode=decimal placeholder="Cash received" value="${tend}" oninput="tend=this.value;upd()"><p id=chg class=big style="font-size:20px"></p>`
+:`<div style="text-align:center">${S.qr?`<img src="${S.qr}" style="max-width:260px;width:100%"><p>Scan to pay <b id=qa>${fmt(due)}</b></p>`:'<p>No QR yet. Add it in ⚙️ Settings.</p>'}</div>`}
+<div class=row><button class="btn g" onclick="closeMd()">Back</button><button class="btn ok" onclick="place()">✔ Confirm &amp; paid</button></div></div>`;upd()}
+function place(){const t=total(),d=Number(dn)||0,due=t+d;if(pay=='cash'&&tend&&Number(tend)<due)return alert('Cash received is less than the amount to collect.');
+const its=S.menu.filter(m=>cart[m.id]),mt={};its.forEach(m=>(m.mats||[]).forEach(x=>{if(x.n)mt[x.n]=(mt[x.n]||0)+x.q*cart[m.id]}));
+const o={id:Date.now(),when:new Date().toLocaleString(),customer:cust,items:its.map(m=>({n:m.name,p:m.price,q:cart[m.id]})),total:t,d,mats:Object.entries(mt).map(([n,q])=>({n,q})),method:pay,tendered:pay=='cash'?(Number(tend)||due):due,status:'Preparing'};
+S.orders.push(o);save();api({a:'add',o});cart={};cust='';tend='';dn='';closeMd();tab='queue';render()}
 // ---- queue ----
 const todays=()=>S.orders.filter(o=>day(o.id)==day(Date.now())).sort((a,b)=>a.id-b.id);
 function setSt(id,st){const o=S.orders.find(x=>x.id==id);if(st=='Voided'&&!confirm('Void this order? It will not count in sales.'))return;o.status=st;save();api({a:'status',id,status:st});render()}
@@ -72,25 +77,44 @@ function queue(){const L=todays();const f=L.filter(o=>qf=='All'||o.status==qf).r
 return `<div class=pills>${['Preparing','Served','All'].map(x=>`<button class="${qf==x?'on':''}" onclick="qf='${x}';render()">${x} (${L.filter(o=>x=='All'||o.status==x).length})</button>`).join('')}</div>`+
 (f.map(o=>`<div class=card><div class=row><b>#${L.indexOf(o)+1} ${esc(o.customer||'')}</b><span class="tag ${o.status[0]}">${o.status}</span></div>
 <small>${tm(o.id)} · ${o.method=='cash'?'Cash':'E-wallet'}</small><div>${o.items.map(i=>`${i.q}× ${esc(i.n)}`).join('<br>')}</div>
-<div class=row><b>${fmt(o.total)}</b><span>${o.status=='Preparing'?`<button class="btn s ok" onclick="setSt(${o.id},'Served')">Mark Served</button>`:o.status=='Served'?`<button class="btn s g" onclick="setSt(${o.id},'Preparing')">Undo</button>`:''}
+<div class=row><b>${fmt(o.total)}${don(o)?` + ❤️${fmt(don(o))}`:''}</b><span>${o.status=='Preparing'?`<button class="btn s ok" onclick="setSt(${o.id},'Served')">Mark Served</button>`:o.status=='Served'?`<button class="btn s g" onclick="setSt(${o.id},'Preparing')">Undo</button>`:''}
 ${o.status!='Voided'?`<button class="btn s r" onclick="setSt(${o.id},'Voided')">Void</button>`:''}</span></div></div>`).join('')||'<p>No orders here yet.</p>')}
 // ---- sales ----
-function sales(){const L=S.orders.filter(o=>day(o.id)==sd&&o.status!='Voided'),sum=f=>L.filter(f).reduce((s,o)=>s+o.total,0),it={};
+let cm=sd.slice(0,7);
+const don=o=>Number(o.d)||0,coll=o=>o.total+don(o),live=o=>o.status!='Voided';
+function mv(d){const [y,m]=cm.split('-').map(Number),n=new Date(y,m-1+d,1);cm=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,0);render()}
+function sales(){const [y,mo]=cm.split('-').map(Number),first=new Date(y,mo-1,1).getDay(),nd=new Date(y,mo,0).getDate(),by={},A=S.orders.filter(live);
+A.forEach(o=>{const k=day(o.id);by[k]=(by[k]||0)+coll(o)});
+let cells='<div></div>'.repeat(first);
+for(let i=1;i<=nd;i++){const k=cm+'-'+String(i).padStart(2,0);cells+=`<button class="cal ${k==sd?'on':''}" onclick="sd='${k}';render()">${i}<small>${by[k]?Math.round(by[k]):'&nbsp;'}</small></button>`}
+const L=A.filter(o=>day(o.id)==sd).sort((a,b)=>b.id-a.id),sum=(f,g)=>L.filter(f).reduce((t,o)=>t+g(o),0),it={},DL=L.filter(o=>don(o));
 L.forEach(o=>o.items.forEach(i=>{it[i.n]=it[i.n]||{q:0,a:0};it[i.n].q+=i.q;it[i.n].a+=i.q*i.p}));
-return `<input type=date value="${sd}" onchange="sd=this.value;render()">
-<div class=card><small>Total sales</small><div class=big>${fmt(sum(()=>1))}</div><small>${L.length} orders</small>
-<div class=row><span>💵 Cash (for deposit)</span><b>${fmt(sum(o=>o.method=='cash'))}</b></div><div class=row><span>📱 E-wallet</span><b>${fmt(sum(o=>o.method=='ewallet'))}</b></div></div>
+const mt=A.filter(o=>day(o.id).startsWith(cm)).reduce((t,o)=>t+coll(o),0);
+return `<div class=card><div class=row><button class="btn s g" onclick="mv(-1)">◀</button><b>${new Date(y,mo-1).toLocaleString('en',{month:'long',year:'numeric'})}</b><button class="btn s g" onclick="mv(1)">▶</button></div>
+<div class=cal7>${'SMTWTFS'.split('').map(x=>`<small>${x}</small>`).join('')}${cells}</div><small>Tap a date to see that day. Small numbers = daily totals. Month total: <b>${fmt(mt)}</b></small></div>
+<div class=card><b>${new Date(sd+'T00:00').toLocaleDateString('en',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</b>
+<div class=big>${fmt(sum(()=>1,coll))}</div><small>${L.length} orders · total collected</small>
+<div class=row><span>🍽 Food &amp; drinks</span><b>${fmt(sum(()=>1,o=>o.total))}</b></div><div class=row><span>❤️ Donations</span><b>${fmt(sum(()=>1,don))}</b></div>
+<div class=row><span>💵 Cash (for deposit)</span><b>${fmt(sum(o=>o.method=='cash',coll))}</b></div><div class=row><span>📱 E-wallet</span><b>${fmt(sum(o=>o.method=='ewallet',coll))}</b></div></div>
 <div class=card><table><tr><th>Item</th><th>Qty</th><th>Amount</th></tr>${Object.entries(it).map(([n,v])=>`<tr><td>${esc(n)}</td><td>${v.q}</td><td>${fmt(v.a)}</td></tr>`).join('')||'<tr><td>No sales</td></tr>'}</table></div>
+${DL.length?`<div class=card><b>❤️ Donations per customer</b><table>${DL.map(o=>`<tr><td>${esc(o.customer||'(no name)')} <small>${tm(o.id)}</small></td><td>${o.method=='cash'?'Cash':'E-wallet'}</td><td>${fmt(don(o))}</td></tr>`).join('')}</table></div>`:''}
+<div class=card><b>All orders</b>${L.map(o=>`<div class=row><span>${tm(o.id)} ${esc(o.customer||'')}</span><b>${fmt(coll(o))}</b></div>`).join('')||'<p>None</p>'}</div>
 <button class="btn g" onclick="csv()">⬇ Download this day (CSV)</button>`}
-function csv(){const L=S.orders.filter(o=>day(o.id)==sd&&o.status!='Voided');const r=[['Time','Customer','Items','Method','Total']].concat(L.map(o=>[tm(o.id),o.customer,o.items.map(i=>i.q+'x '+i.n).join('; '),o.method,o.total]));
+function csv(){const L=S.orders.filter(o=>day(o.id)==sd&&live(o));const r=[['Time','Customer','Items','Method','Food total','Donation']].concat(L.map(o=>[tm(o.id),o.customer,o.items.map(i=>i.q+'x '+i.n).join('; '),o.method,o.total,don(o)]));
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.map(x=>x.map(c=>'"'+String(c||'').replace(/"/g,'""')+'"').join(',')).join('\n')]));a.download='sales-'+sd+'.csv';a.click()}
 // ---- settings ----
 let tmr;const pushMenu=()=>{save();clearTimeout(tmr);tmr=setTimeout(()=>api({a:'settings',menu:S.menu}),800)};
-function settings(){return `<h3>Menu</h3><div class=row><small>☑ = available today (unticked items are hidden from the Order screen)</small></div><div class=row><button class='btn s g' onclick="S.menu.forEach(m=>m.off=false);pushMenu();render()">All on</button><button class='btn s g' onclick="S.menu.forEach(m=>m.off=true);pushMenu();render()">All off</button></div>${S.menu.map((m,i)=>`<div class=row><input type=checkbox style="width:26px;height:26px" ${m.off?'':'checked'} onchange="S.menu[${i}].off=!this.checked;pushMenu()"><input value="${esc(m.name)}" onchange="S.menu[${i}].name=this.value;pushMenu()"><input type=number style="width:90px" value="${m.price}" onchange="S.menu[${i}].price=+this.value;pushMenu()"><button class="btn s r" onclick="S.menu.splice(${i},1);pushMenu();render()">✕</button></div>`).join('')}
+function settings(){return `<h3>Menu</h3><div class=row><small>☑ = available today (unticked items are hidden from the Order screen)</small></div><div class=row><button class='btn s g' onclick="S.menu.forEach(m=>m.off=false);pushMenu();render()">All on</button><button class='btn s g' onclick="S.menu.forEach(m=>m.off=true);pushMenu();render()">All off</button></div>${S.menu.map((m,i)=>`<div class=row><input type=checkbox style="width:26px;height:26px" ${m.off?'':'checked'} onchange="S.menu[${i}].off=!this.checked;pushMenu()"><input value="${esc(m.name)}" onchange="S.menu[${i}].name=this.value;pushMenu()"><input type=number style="width:70px" value="${m.price}" onchange="S.menu[${i}].price=+this.value;pushMenu()"><button class="btn s g" onclick="mats(${i})">🧰${(m.mats||[]).length||''}</button><button class="btn s r" onclick="S.menu.splice(${i},1);pushMenu();render()">✕</button></div>`).join('')}
 <button class="btn g" onclick="S.menu.push({id:'m'+Date.now(),name:'New item',price:0});pushMenu();render()">+ Add menu item</button>
 <h3>E-wallet QR</h3>${S.qr?`<img src="${S.qr}" style="max-width:160px"><br>`:''}<input type=file accept="image/*" onchange="qr(this.files[0])">
 <h3>Shared sync (Google Sheet link)</h3><small>Paste the Web App URL from the setup guide so all phones share orders.</small>
 <input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="link(this.value)">`}
+function mats(i){const m=S.menu[i];m.mats=m.mats||[];$('#md').hidden=false;
+$('#md').innerHTML=`<div><h3>Materials used per 1 ${esc(m.name)}</h3><small>Deducted from inventory every time one is sold. Example: Food container 1, Spoon 1, Fork 1.</small>
+${m.mats.map((x,j)=>`<div class=row><input value="${esc(x.n)}" list=ml placeholder="Material" onchange="S.menu[${i}].mats[${j}].n=this.value.trim()"><input type=number step=any style="width:80px" value="${x.q}" onchange="S.menu[${i}].mats[${j}].q=+this.value"><button class="btn s r" onclick="S.menu[${i}].mats.splice(${j},1);mats(${i})">✕</button></div>`).join('')}
+<datalist id=ml>${[...new Set(S.menu.flatMap(a=>(a.mats||[]).map(x=>x.n)))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+<button class="btn g" onclick="S.menu[${i}].mats.push({n:'',q:1});mats(${i})">+ Add material</button>
+<div class=row><button class="btn" onclick="S.menu[${i}].mats=S.menu[${i}].mats.filter(x=>x.n);pushMenu();closeMd();render()">Save</button></div></div>`}
 function qr(f){if(!f)return;const im=new Image();im.onload=()=>{const k=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);S.qr=c.toDataURL('image/jpeg',.85);save();api({a:'settings',menu:S.menu,qr:S.qr});render()};im.src=URL.createObjectURL(f)}
 // ---- shell ----
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
