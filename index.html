@@ -59,7 +59,7 @@ try{const r=await(await fetch(S.url)).json();if(!r.menu||!r.menu.length)await ap
 const add=id=>{cart[id]=(cart[id]||0)+1;render()},chg=(id,d)=>{cart[id]=(cart[id]||0)+d;if(cart[id]<=0)delete cart[id];cnt()?review():closeMd();render()};
 const closeMd=()=>{$('#md').hidden=true};
 const dnv=()=>Math.max(0,Number(dn)||0),disc=()=>{const t=total(),v=Math.max(0,Number(dc)||0);return Math.min(t,dct=='%'?Math.round(t*v)/100:v)};
-const vused=c=>S.orders.filter(o=>o.v==c&&o.status!='Voided').length,vleft=v=>v.max?v.max-vused(v.code):Infinity;
+const vused=c=>S.orders.filter(o=>o.v==c&&o.status!='Voided').length,vmax=v=>v.max>0?v.max:1,vleft=v=>vmax(v)-vused(v.code);
 function useV(c){vc=c;const v=S.vouchers.find(x=>x.code==c);if(v){dc=String(v.val);dct=v.type}else dc='';review()}
 function upd(){const due=total()-disc()+dnv();$('#due').textContent=fmt(due);const da=$('#da');if(da)da.textContent=disc()?'− '+fmt(disc()):'';const c=$('#chg'),q=$('#qa');if(q)q.textContent=fmt(due);if(c)c.textContent=tend?(tend-due>=0?'Change: '+fmt(tend-due):'Short by '+fmt(due-tend)):''}
 function review(){const t=total(),due=t-disc()+dnv();
@@ -76,7 +76,11 @@ ${S.vouchers.length?`<select style="margin-top:6px" onchange="useV(this.value)">
 ${pay=='cash'?`<input id=te type=number inputmode=decimal placeholder="Cash received" value="${tend}" oninput="tend=this.value;upd()"><p id=chg class=big style="font-size:20px"></p>`
 :`<div style="text-align:center">${S.qr?`<img src="${S.qr}" style="max-width:260px;width:100%"><p>Scan to pay <b id=qa>${fmt(due)}</b></p>`:'<p>No QR yet. Add it in ⚙️ Settings.</p>'}</div>`}
 <div class=row><button class="btn g" onclick="closeMd()">Back</button><button class="btn ok" onclick="place()">✔ Confirm &amp; paid</button></div></div>`;upd()}
-function place(){const t=total(),d=dnv(),ds=disc(),due=t-ds+d;if(pay=='cash'&&tend&&Number(tend)<due)return alert('Cash received is less than the amount to collect.');
+let placing=0;
+async function place(){if(placing)return;placing=1;try{
+if(vc){if(S.url)await pull();const v=S.vouchers.find(x=>x.code==vc);if(!v||vleft(v)<=0){alert('This voucher was already used, so it cannot be applied again.');vc='';dc='';return review()}}
+placeNow()}finally{placing=0}}
+function placeNow(){const t=total(),d=dnv(),ds=disc(),due=t-ds+d;if(pay=='cash'&&tend&&Number(tend)<due)return alert('Cash received is less than the amount to collect.');
 const its=S.menu.filter(m=>cart[m.id]),mt={};its.forEach(m=>(m.mats||[]).forEach(x=>{if(x.n)mt[x.n]=(mt[x.n]||0)+x.q*cart[m.id]}));
 const id=Date.now(),o={id,day:day(id),tm:tm(id),v:vc&&ds>0?vc:'',when:new Date().toLocaleString(),customer:cust,items:its.map(m=>({n:m.name,p:m.price,q:cart[m.id]})),total:t,d,disc:ds,cost:Math.round(100*Object.entries(mt).reduce((a,[n,q])=>a+q*(S.costs[n]||0),0))/100,mats:Object.entries(mt).map(([n,q])=>({n,q:Math.round(q*1e4)/1e4,c:S.costs[n]||0})),method:pay,tendered:pay=='cash'?(Number(tend)||due):due,status:'Preparing'};
 S.orders.push(o);save();api({a:'add',o});cart={};cust='';tend='';dn='';dc='';vc='';closeMd();tab='queue';render()}
@@ -122,18 +126,17 @@ function settings(){return `<h3>Menu</h3><div class=row><small>☑ = available t
 <h3>Material costs (per piece)</h3><small>Step 1: add every material AND ingredient with its unit (pc, kg, g, cup, serving...) and the cost per ONE unit. Step 2: tap 🧰 beside a menu item and choose what each serving uses. Net sales are computed automatically.</small>${mnames().length?'':'<button class="btn g" onclick="exMats()">Quick start: add Food container, Spoon, Fork</button>'}
 ${mnames().map((n,j)=>`<div class=row><span style="flex:1">${esc(n)}</span><input style="width:62px" placeholder="unit" value="${esc(S.units[n]||'pc')}" onchange="setUnit(${j},this.value)"><input type=number step=any style="width:84px" placeholder="₱ per unit" value="${S.costs[n]||''}" onchange="setCost(${j},this.value)"><button class="btn s r" onclick="delMat(${j})">✕</button></div>`).join('')}
 <button class="btn g" onclick="addCost()">+ Add material cost</button>
-<h3>🎟 Vouchers</h3><small>Create codes the cashier can pick at checkout (₱ off or % off). Max uses is optional; leave it blank for unlimited.</small>
-${S.vouchers.map((v,j)=>`<div class=row><input placeholder="Code e.g. FREE50" value="${esc(v.code)}" onchange="vSet(${j},'code',this.value.trim())"><select style="width:60px" onchange="vSet(${j},'type',this.value)"><option ${v.type=='₱'?'selected':''}>₱</option><option ${v.type=='%'?'selected':''}>%</option></select><input type=number step=any style="width:70px" placeholder="Value" value="${v.val||''}" onchange="vSet(${j},'val',+this.value)"><input type=number style="width:60px" placeholder="Max" value="${v.max||''}" onchange="vSet(${j},'max',+this.value||0)"><button class="btn s r" onclick="vDel(${j})">✕</button></div><small>${vused(v.code)} used${v.max?' of '+v.max:''}</small>`).join('')}
+<h3>🎟 Vouchers</h3><small>Create codes the cashier can pick at checkout (₱ off or % off). Each voucher works ONCE: after it is used it turns gray here and disappears from the checkout list. Raise "Uses" only for a voucher that can be used several times.</small>
+${S.vouchers.map((v,j)=>{const u=vleft(v)<=0;return `<div style="${u?'opacity:.45':''}"><div class=row><input placeholder="Code e.g. FREE50" value="${esc(v.code)}" onchange="vSet(${j},'code',this.value.trim())"><select style="width:60px" onchange="vSet(${j},'type',this.value)"><option ${v.type=='₱'?'selected':''}>₱</option><option ${v.type=='%'?'selected':''}>%</option></select><input type=number step=any style="width:70px" placeholder="Value" value="${v.val||''}" onchange="vSet(${j},'val',+this.value)"><input type=number min=1 style="width:56px" placeholder="Uses" value="${vmax(v)}" onchange="vSet(${j},'max',Math.max(1,+this.value||1))"><button class="btn s r" onclick="vDel(${j})">✕</button></div><small>${vused(v.code)} of ${vmax(v)} used${u?' · ✔ USED, no longer shown at checkout':''}</small></div>`}).join('')}
 <button class="btn g" onclick="vAdd()">+ Add voucher</button>
 <h3>E-wallet QR</h3>${S.qr?`<img src="${S.qr}" style="max-width:160px"><br>`:''}<input type=file accept="image/*" onchange="qr(this.files[0])">
 <h3>Shared sync (Google Sheet link)</h3><small>Paste the Web App URL from the setup guide so all phones share orders.</small>
-<input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="link(this.value)">${S.url?`<p><small>Google script: ${S.ver==='v7'?'v7 ✓ up to date':(S.ver||'old version')+' ⚠ NOT up to date. Paste the newest Code.gs, then Deploy → Manage deployments → ✏️ Edit → New version → Deploy.'}</small></p><button class="btn g" onclick="rebuild()">Refresh Google Sheet reports</button>`:''}`}
+<input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="link(this.value)">${S.url?`<p><small>Google script: ${S.ver==='v8'?'v8 ✓ up to date':(S.ver||'old version')+' ⚠ NOT up to date. Paste the newest Code.gs, then Deploy → Manage deployments → ✏️ Edit → New version → Deploy.'}</small></p>`:''}`}
 const mcost=m=>(m.mats||[]).reduce((t,x)=>t+x.q*(S.costs[x.n]||0),0);
 const mnames=()=>[...new Set([...S.menu.flatMap(m=>(m.mats||[]).map(x=>x.n)),...Object.keys(S.costs)])].filter(Boolean).sort();
-function vAdd(){S.vouchers.push({code:'VOUCHER'+(S.vouchers.length+1),type:'₱',val:50,max:0});pushMenu();render()}
+function vAdd(){S.vouchers.push({code:'VOUCHER'+(S.vouchers.length+1),type:'₱',val:50,max:1});pushMenu();render()}
 function vSet(j,k,v){if(k=='code'&&(!v||S.vouchers.some((x,i)=>i!=j&&x.code==v))){alert('Each voucher needs its own code.');return render()}S.vouchers[j][k]=v;pushMenu()}
 function vDel(j){if(confirm('Remove this voucher?')){S.vouchers.splice(j,1);pushMenu();render()}}
-async function rebuild(){alert((await send({a:'refresh'}))?'Done. Check your Daily Log in Google Sheets.':'Could not reach Google. Check the sync link.')}
 function setUnit(j,v){S.units[mnames()[j]]=v.trim()||'pc';pushMenu()}
 function setCost(j,v){S.costs[mnames()[j]]=+v||0;pushMenu()}
 function addCost(){matNew()}
