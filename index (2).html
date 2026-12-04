@@ -38,8 +38,8 @@ const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&'
 let S=JSON.parse(localStorage.cos||'null')||{menu:[
 {id:'a1',name:'Brewed Coffee',price:40},{id:'a2',name:'Iced Coffee',price:60},{id:'a3',name:'Milk Tea',price:55},
 {id:'a4',name:'Sandwich',price:45},{id:'a5',name:'Pasta',price:70},{id:'a6',name:'Rice Meal',price:80},{id:'a7',name:'Cake Slice',price:65},{id:'a8',name:'Bottled Water',price:20}],orders:[],qr:'',url:''};
-S.costs=S.costs||{};S.units=S.units||{};S.q=S.q||[];
-let tab='order',cart={},cust='',pay='cash',tend='',dn='',qf='Preparing',sd='';
+S.costs=S.costs||{};S.units=S.units||{};S.q=S.q||[];S.vouchers=S.vouchers||[];
+let tab='order',cart={},cust='',pay='cash',tend='',dn='',dc='',dct='₱',vcs=[],qf='Preparing',sd='';
 const save=()=>localStorage.cos=JSON.stringify(S);
 const fmt=n=>'₱'+Number(n).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
 const day=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,0)+'-'+String(d.getDate()).padStart(2,0)};
@@ -51,41 +51,54 @@ let busy=0;
 async function send(b){try{const r=await(await fetch(S.url,{method:'POST',body:JSON.stringify(b)})).json();return !!r.ok}catch(e){return false}}
 async function flush(){if(busy||!S.url)return;busy=1;try{while(S.q.length){if(!await send(S.q[0]))throw 0;S.q.shift();save()}$('#sy').textContent='Synced ✓'}catch(e){$('#sy').textContent='Sync failed ⚠ ('+S.q.length+' waiting)'}busy=0}
 async function api(b){if(!S.url)return;if(b.a=='add'||b.a=='status'){S.q.push(b);save();return flush()}$('#sy').textContent=(await send(b))?'Synced ✓':'Sync failed ⚠'}
-async function pull(){if(!S.url)return;await flush();if(S.q.length)return;try{const r=await(await fetch(S.url)).json();S.orders=r.orders;if(r.menu&&r.menu.length)S.menu=r.menu;if(r.qr)S.qr=r.qr;if(r.costs&&Object.keys(r.costs).length)S.costs=r.costs;if(r.units)S.units=r.units;save();$('#sy').textContent='Synced ✓';if(tab=='queue'||tab=='sales')render()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
+async function pull(){if(!S.url)return;await flush();if(S.q.length)return;if(S.dirty)await pushNow();try{const r=await(await fetch(S.url)).json();S.orders=r.orders;S.ver=r.ver||'';if(r.qr)S.qr=r.qr;if(!S.dirty){if(r.menu&&r.menu.length)S.menu=r.menu;if(r.costs&&Object.keys(r.costs).length)S.costs=r.costs;if(r.units)S.units=r.units;if(Array.isArray(r.vouchers))S.vouchers=r.vouchers}save();$('#sy').textContent='Synced ✓';if(tab=='queue'||tab=='sales')render()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
 setInterval(()=>{if(!$('#md').hidden)return;pull()},6000);
 async function link(v){S.url=v.trim();save();if(!S.url){$('#sy').textContent='Offline mode';return}
-try{const r=await(await fetch(S.url)).json();if(!r.menu||!r.menu.length)await api({a:'settings',menu:S.menu,qr:S.qr,costs:S.costs,units:S.units});await pull()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
+try{const r=await(await fetch(S.url)).json();if(!r.menu||!r.menu.length)await api({a:'settings',menu:S.menu,qr:S.qr,costs:S.costs,units:S.units,vouchers:S.vouchers});await pull()}catch(e){$('#sy').textContent='Sync failed ⚠'}}
 // ---- order ----
 const add=id=>{cart[id]=(cart[id]||0)+1;render()},chg=(id,d)=>{cart[id]=(cart[id]||0)+d;if(cart[id]<=0)delete cart[id];cnt()?review():closeMd();render()};
 const closeMd=()=>{$('#md').hidden=true};
-function upd(){const due=total()+(Number(dn)||0);$('#due').textContent=fmt(due);const c=$('#chg'),q=$('#qa');if(q)q.textContent=fmt(due);if(c)c.textContent=tend?(tend-due>=0?'Change: '+fmt(tend-due):'Short by '+fmt(due-tend)):''}
-function review(){const t=total(),due=t+(Number(dn)||0);
+const dnv=()=>Math.max(0,Number(dn)||0),vamt=c=>{const v=S.vouchers.find(x=>x.code==c),t=total();return !v?0:v.type=='%'?Math.round(t*v.val)/100:Number(v.val)||0},
+vsplit=()=>{let r=total();return vcs.map(c=>{const a=Math.min(vamt(c),r);r=Math.round((r-a)*100)/100;return{c,a}})},
+disc=()=>{if(vcs.length)return Math.round(100*vsplit().reduce((t,x)=>t+x.a,0))/100;const t=total(),v=Math.max(0,Number(dc)||0);return Math.min(t,dct=='%'?Math.round(t*v)/100:v)};
+const vcodes=o=>String(o.v||'').split(',').map(x=>x.trim()).filter(Boolean),vused=c=>S.orders.filter(o=>o.status!='Voided'&&vcodes(o).includes(c)).length,vmax=v=>v.max>0?v.max:1,vleft=v=>vmax(v)-vused(v.code);
+function addV(c){if(c&&!vcs.includes(c))vcs.push(c);review()}
+function rmV(k){vcs.splice(k,1);review()}
+function upd(){const due=total()-disc()+dnv();$('#due').textContent=fmt(due);const da=$('#da');if(da)da.textContent=disc()?'− '+fmt(disc()):'';const c=$('#chg'),q=$('#qa');if(q)q.textContent=fmt(due);if(c)c.textContent=tend?(tend-due>=0?'Change: '+fmt(tend-due):'Short by '+fmt(due-tend)):''}
+function review(){const t=total(),due=t-disc()+dnv();
 $('#md').hidden=false;$('#md').innerHTML=`<div><h3>Confirm order with customer</h3>
 ${S.menu.filter(m=>cart[m.id]).map(m=>`<div class=row><span>${esc(m.name)}</span><span><button class="btn s g" onclick="chg('${m.id}',-1)">−</button> ${cart[m.id]} <button class="btn s g" onclick="chg('${m.id}',1)">+</button> &nbsp;${fmt(cart[m.id]*m.price)}</span></div>`).join('')}
 <div class=row><b>Order total</b><b>${fmt(t)}</b></div>
 <input id=cu placeholder="Customer name / table (optional)" value="${esc(cust)}" oninput="cust=this.value">
-<input type=number inputmode=decimal style="margin-top:6px" placeholder="❤️ Donation / extra (optional)" value="${dn}" oninput="dn=this.value;upd()">
+${S.vouchers.length?`${vsplit().map((x,k)=>`<div class=row><span>🎟 ${esc(x.c)} <small>−${fmt(x.a)}</small></span><button class="btn s g" onclick="rmV(${k})">✕ remove</button></div>`).join('')}<select style="margin-top:6px" onchange="addV(this.value)"><option value="">${vcs.length?'➕ Add another voucher':'🎟 Add a voucher'}</option>${S.vouchers.filter(v=>vleft(v)>0&&!vcs.includes(v.code)).map(v=>`<option value="${esc(v.code)}">${esc(v.code)} (${v.type=='%'?v.val+'% off':'₱'+v.val+' off'}${vmax(v)>1?', '+vleft(v)+' left':''})</option>`).join('')}</select>`:''}
+<div class=row style="margin-top:6px"><input type=number inputmode=decimal min=0 placeholder="🏷 Discount (optional)" value="${dc}" ${vcs.length?'disabled':''} oninput="dc=this.value;upd()"><select style="width:76px" ${vcs.length?'disabled':''} onchange="dct=this.value;upd()"><option ${dct=='₱'?'selected':''}>₱</option><option ${dct=='%'?'selected':''}>%</option></select></div>
+<div class=row><small>Discount given</small><b id=da></b></div>
+<input type=number inputmode=decimal min=0 placeholder="❤️ Donation / extra (optional)" value="${dn}" oninput="dn=this.value;upd()">
 <div class=row><b>TO COLLECT</b><span class=big id=due>${fmt(due)}</span></div>
 <div class=pills><button class="${pay=='cash'?'on':''}" onclick="pay='cash';review()">💵 Cash</button><button class="${pay=='ewallet'?'on':''}" onclick="pay='ewallet';review()">📱 E-wallet</button></div>
 ${pay=='cash'?`<input id=te type=number inputmode=decimal placeholder="Cash received" value="${tend}" oninput="tend=this.value;upd()"><p id=chg class=big style="font-size:20px"></p>`
 :`<div style="text-align:center">${S.qr?`<img src="${S.qr}" style="max-width:260px;width:100%"><p>Scan to pay <b id=qa>${fmt(due)}</b></p>`:'<p>No QR yet. Add it in ⚙️ Settings.</p>'}</div>`}
 <div class=row><button class="btn g" onclick="closeMd()">Back</button><button class="btn ok" onclick="place()">✔ Confirm &amp; paid</button></div></div>`;upd()}
-function place(){const t=total(),d=Number(dn)||0,due=t+d;if(pay=='cash'&&tend&&Number(tend)<due)return alert('Cash received is less than the amount to collect.');
+let placing=0;
+async function place(){if(placing)return;placing=1;try{
+if(vcs.length){if(S.url)await pull();const bad=vcs.filter(c=>{const v=S.vouchers.find(x=>x.code==c);return !v||vleft(v)<=0});if(bad.length){alert('Already used: '+bad.join(', ')+'. It was removed from this order.');vcs=vcs.filter(c=>!bad.includes(c));return review()}}
+placeNow()}finally{placing=0}}
+function placeNow(){const t=total(),d=dnv(),ds=disc(),due=t-ds+d;if(pay=='cash'&&tend&&Number(tend)<due)return alert('Cash received is less than the amount to collect.');
 const its=S.menu.filter(m=>cart[m.id]),mt={};its.forEach(m=>(m.mats||[]).forEach(x=>{if(x.n)mt[x.n]=(mt[x.n]||0)+x.q*cart[m.id]}));
-const o={id:Date.now(),when:new Date().toLocaleString(),customer:cust,items:its.map(m=>({n:m.name,p:m.price,q:cart[m.id]})),total:t,d,cost:Math.round(100*Object.entries(mt).reduce((a,[n,q])=>a+q*(S.costs[n]||0),0))/100,mats:Object.entries(mt).map(([n,q])=>({n,q:Math.round(q*1e4)/1e4,c:S.costs[n]||0})),method:pay,tendered:pay=='cash'?(Number(tend)||due):due,status:'Preparing'};
-S.orders.push(o);save();api({a:'add',o});cart={};cust='';tend='';dn='';closeMd();tab='queue';render()}
+const vs=vcs.length?vsplit().filter(x=>x.a>0):[],id=Date.now(),o={id,day:day(id),tm:tm(id),v:vs.map(x=>x.c).join(', '),vs,when:new Date().toLocaleString(),customer:cust,items:its.map(m=>({n:m.name,p:m.price,q:cart[m.id]})),total:t,d,disc:ds,cost:Math.round(100*Object.entries(mt).reduce((a,[n,q])=>a+q*(S.costs[n]||0),0))/100,mats:Object.entries(mt).map(([n,q])=>({n,q:Math.round(q*1e4)/1e4,c:S.costs[n]||0})),method:pay,tendered:pay=='cash'?(Number(tend)||due):due,status:'Preparing'};
+S.orders.push(o);save();api({a:'add',o});cart={};cust='';tend='';dn='';dc='';vcs=[];closeMd();tab='queue';render()}
 // ---- queue ----
 const todays=()=>S.orders.filter(o=>day(o.id)==day(Date.now())).sort((a,b)=>a.id-b.id);
 function setSt(id,st){const o=S.orders.find(x=>x.id==id);if(st=='Voided'&&!confirm('Void this order? It will not count in sales.'))return;o.status=st;save();api({a:'status',id,status:st});render()}
 function queue(){const L=todays();const f=L.filter(o=>qf=='All'||o.status==qf).reverse();
 return `<div class=pills>${['Preparing','Served','All'].map(x=>`<button class="${qf==x?'on':''}" onclick="qf='${x}';render()">${x} (${L.filter(o=>x=='All'||o.status==x).length})</button>`).join('')}</div>`+
 (f.map(o=>`<div class=card><div class=row><b>#${L.indexOf(o)+1} ${esc(o.customer||'')}</b><span class="tag ${o.status[0]}">${o.status}</span></div>
-<small>${tm(o.id)} · ${o.method=='cash'?'Cash':'E-wallet'}</small><div>${o.items.map(i=>`${i.q}× ${esc(i.n)}`).join('<br>')}</div>
-<div class=row><b>${fmt(o.total)}${don(o)?` + ❤️${fmt(don(o))}`:''}</b><span>${o.status=='Preparing'?`<button class="btn s ok" onclick="setSt(${o.id},'Served')">Mark Served</button>`:o.status=='Served'?`<button class="btn s g" onclick="setSt(${o.id},'Preparing')">Undo</button>`:''}
+<small>${tm(o.id)} · ${o.method=='cash'?'Cash':'E-wallet'}${o.v?' · 🎟 '+esc(o.v):''}</small><div>${o.items.map(i=>`${i.q}× ${esc(i.n)}`).join('<br>')}</div>
+<div class=row><b>${fmt(o.total)}${dsc(o)?` − 🏷${fmt(dsc(o))}`:''}${don(o)?` + ❤️${fmt(don(o))}`:''}</b><span>${o.status=='Preparing'?`<button class="btn s ok" onclick="setSt(${o.id},'Served')">Mark Served</button>`:o.status=='Served'?`<button class="btn s g" onclick="setSt(${o.id},'Preparing')">Undo</button>`:''}
 ${o.status!='Voided'?`<button class="btn s r" onclick="setSt(${o.id},'Voided')">Void</button>`:''}</span></div></div>`).join('')||'<p>No orders here yet.</p>')}
 // ---- sales ----
 let cm=sd.slice(0,7);
-const mc=o=>Number(o.cost)||0,don=o=>Number(o.d)||0,coll=o=>o.total+don(o),live=o=>o.status!='Voided';
+const mc=o=>Number(o.cost)||0,dsc=o=>(Number(o.disc)||0)+Math.max(0,-(Number(o.d)||0)),don=o=>Math.max(0,Number(o.d)||0),coll=o=>o.total-dsc(o)+don(o),live=o=>o.status!='Voided';
 function mv(d){const [y,m]=cm.split('-').map(Number),n=new Date(y,m-1+d,1);cm=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,0);render()}
 function sales(){const [y,mo]=cm.split('-').map(Number),first=new Date(y,mo-1,1).getDay(),nd=new Date(y,mo,0).getDate(),by={},A=S.orders.filter(live);
 A.forEach(o=>{const k=day(o.id);by[k]=(by[k]||0)+coll(o)});
@@ -93,31 +106,40 @@ let cells='<div></div>'.repeat(first);
 for(let i=1;i<=nd;i++){const k=cm+'-'+String(i).padStart(2,0);cells+=`<button class="cal ${k==sd?'on':''}" onclick="sd='${k}';render()">${i}<small>${by[k]?Math.round(by[k]):'&nbsp;'}</small></button>`}
 const L=A.filter(o=>day(o.id)==sd).sort((a,b)=>b.id-a.id),sum=(f,g)=>L.filter(f).reduce((t,o)=>t+g(o),0),it={},DL=L.filter(o=>don(o));
 L.forEach(o=>o.items.forEach(i=>{it[i.n]=it[i.n]||{q:0,a:0};it[i.n].q+=i.q;it[i.n].a+=i.q*i.p}));
-const MA=A.filter(o=>day(o.id).startsWith(cm)),mt=MA.reduce((t,o)=>t+coll(o),0),mn=MA.reduce((t,o)=>t+o.total-mc(o),0);
+const MA=A.filter(o=>day(o.id).startsWith(cm)),mt=MA.reduce((t,o)=>t+coll(o),0),mn=MA.reduce((t,o)=>t+o.total-dsc(o)-mc(o),0);
 return `<div class=card><div class=row><button class="btn s g" onclick="mv(-1)">◀</button><b>${new Date(y,mo-1).toLocaleString('en',{month:'long',year:'numeric'})}</b><button class="btn s g" onclick="mv(1)">▶</button></div>
 <div class=cal7>${'SMTWTFS'.split('').map(x=>`<small>${x}</small>`).join('')}${cells}</div><small>Tap a date to see that day. Small numbers = daily totals. Month: collected <b>${fmt(mt)}</b> · net sales <b>${fmt(mn)}</b></small></div>
 <div class=card><b>${new Date(sd+'T00:00').toLocaleDateString('en',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</b>
 <div class=big>${fmt(sum(()=>1,coll))}</div><small>${L.length} orders · total collected</small>
-<div class=row><span>🍽 Gross sales (food &amp; drinks)</span><b>${fmt(sum(()=>1,o=>o.total))}</b></div><div class=row><span>− Material cost</span><b>${fmt(sum(()=>1,mc))}</b></div>
-<div class=row><span><b>Net sales</b></span><b>${fmt(sum(()=>1,o=>o.total-mc(o)))}</b></div><div class=row><span>❤️ Donations</span><b>${fmt(sum(()=>1,don))}</b></div><div class=row><span>Net sales + donations</span><b>${fmt(sum(()=>1,o=>o.total-mc(o)+don(o)))}</b></div>
+<div class=row><span>🍽 Gross sales (food &amp; drinks)</span><b>${fmt(sum(()=>1,o=>o.total))}</b></div><div class=row><span>− 🏷 Discounts</span><b>${fmt(sum(()=>1,dsc))}</b></div><div class=row><span>− Material cost</span><b>${fmt(sum(()=>1,mc))}</b></div>
+<div class=row><span><b>Net sales</b></span><b>${fmt(sum(()=>1,o=>o.total-dsc(o)-mc(o)))}</b></div><div class=row><span>❤️ Donations</span><b>${fmt(sum(()=>1,don))}</b></div><div class=row><span>Net sales + donations</span><b>${fmt(sum(()=>1,o=>o.total-dsc(o)-mc(o)+don(o)))}</b></div>
 <div class=row><span>💵 Cash (for deposit)</span><b>${fmt(sum(o=>o.method=='cash',coll))}</b></div><div class=row><span>📱 E-wallet</span><b>${fmt(sum(o=>o.method=='ewallet',coll))}</b></div></div>
 <div class=card><table><tr><th>Item</th><th>Qty</th><th>Amount</th></tr>${Object.entries(it).map(([n,v])=>`<tr><td>${esc(n)}</td><td>${v.q}</td><td>${fmt(v.a)}</td></tr>`).join('')||'<tr><td>No sales</td></tr>'}</table></div>
 ${DL.length?`<div class=card><b>❤️ Donations per customer</b><table>${DL.map(o=>`<tr><td>${esc(o.customer||'(no name)')} <small>${tm(o.id)}</small></td><td>${o.method=='cash'?'Cash':'E-wallet'}</td><td>${fmt(don(o))}</td></tr>`).join('')}</table></div>`:''}
+${(()=>{const m={};L.filter(o=>o.v).forEach(o=>{const cs=vcodes(o),vv=o.vs&&o.vs.length?o.vs:cs.map(c=>({c,a:(Number(o.disc)||0)/cs.length}));vv.forEach(x=>{m[x.c]=m[x.c]||[0,0];m[x.c][0]++;m[x.c][1]+=Number(x.a)||0})});const e=Object.entries(m);return e.length?`<div class=card><b>🎟 Vouchers used</b><table>${e.map(([c,[n,a]])=>`<tr><td>${esc(c)}</td><td>${n}×</td><td>−${fmt(a)}</td></tr>`).join('')}</table></div>`:''})()}
 <div class=card><b>All orders</b>${L.map(o=>`<div class=row><span>${tm(o.id)} ${esc(o.customer||'')}</span><b>${fmt(coll(o))}</b></div>`).join('')||'<p>None</p>'}</div>
 <button class="btn g" onclick="csv()">⬇ Download this day (CSV)</button>`}
-function csv(){const L=S.orders.filter(o=>day(o.id)==sd&&live(o));const r=[['Time','Customer','Items','Method','Gross sales','Donation','Material cost','Net sales']].concat(L.map(o=>[tm(o.id),o.customer,o.items.map(i=>i.q+'x '+i.n).join('; '),o.method,o.total,don(o),mc(o),o.total-mc(o)]));
+function csv(){const L=S.orders.filter(o=>day(o.id)==sd&&live(o));const r=[['Time','Customer','Items','Method','Gross sales','Discount','Donation','Material cost','Net sales']].concat(L.map(o=>[tm(o.id),o.customer,o.items.map(i=>i.q+'x '+i.n).join('; '),o.method,o.total,dsc(o),don(o),mc(o),o.total-dsc(o)-mc(o)]));
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.map(x=>x.map(c=>'"'+String(c||'').replace(/"/g,'""')+'"').join(',')).join('\n')]));a.download='sales-'+sd+'.csv';a.click()}
 // ---- settings ----
-let tmr;const pushMenu=()=>{save();clearTimeout(tmr);tmr=setTimeout(()=>api({a:'settings',menu:S.menu,costs:S.costs,units:S.units}),800)};
-function settings(){return `<h3>Menu</h3><div class=row><small>☑ = available today (unticked items are hidden from the Order screen)</small></div><div class=row><button class='btn s g' onclick="S.menu.forEach(m=>m.off=false);pushMenu();render()">All on</button><button class='btn s g' onclick="S.menu.forEach(m=>m.off=true);pushMenu();render()">All off</button></div>${S.menu.map((m,i)=>`<div class=row><input type=checkbox style="width:26px;height:26px" ${m.off?'':'checked'} onchange="S.menu[${i}].off=!this.checked;pushMenu()"><input value="${esc(m.name)}" onchange="S.menu[${i}].name=this.value;pushMenu()"><input type=number style="width:70px" value="${m.price}" onchange="S.menu[${i}].price=+this.value;pushMenu()"><button class="btn s g" onclick="mats(${i})">🧰${(m.mats||[]).length||''}</button><button class="btn s r" onclick="S.menu.splice(${i},1);pushMenu();render()">✕</button></div>`).join('')}
+let tmr;const pushMenu=()=>{S.dirty=S.url?1:0;save();clearTimeout(tmr);tmr=setTimeout(pushNow,800)};
+async function pushNow(){if(!S.url)return;if(await send({a:'settings',menu:S.menu,costs:S.costs,units:S.units,vouchers:S.vouchers})){S.dirty=0;save();$('#sy').textContent='Synced ✓'}else $('#sy').textContent='Sync failed ⚠'}
+function settings(){return `<h3>Menu</h3><div class=row><small>☑ = available today (unticked items are hidden from the Order screen)</small></div><div class=row><button class='btn s g' onclick="S.menu.forEach(m=>m.off=false);pushMenu();render()">All on</button><button class='btn s g' onclick="S.menu.forEach(m=>m.off=true);pushMenu();render()">All off</button></div>${S.menu.map((m,i)=>`<div class=row><input type=checkbox style="width:26px;height:26px" ${m.off?'':'checked'} onchange="S.menu[${i}].off=!this.checked;pushMenu()"><input value="${esc(m.name)}" onchange="S.menu[${i}].name=this.value;pushMenu()"><input type=number style="width:70px" value="${m.price}" onchange="S.menu[${i}].price=+this.value;pushMenu()"><button class="btn s g" onclick="mats(${i})">🧰${(m.mats||[]).length||''}</button><button class="btn s r" onclick="S.menu.splice(${i},1);pushMenu();render()">✕</button></div><div style="margin:-2px 0 8px 34px"><small>${(m.mats||[]).length?`Cost per serving <b>${fmt(mcost(m))}</b> · left after costs <b>${fmt(m.price-mcost(m))}</b>`:'No ingredients set yet. Tap 🧰 to add.'}</small></div>`).join('')}
 <button class="btn g" onclick="S.menu.push({id:'m'+Date.now(),name:'New item',price:0});pushMenu();render()">+ Add menu item</button>
 <h3>Material costs (per piece)</h3><small>Step 1: add every material AND ingredient with its unit (pc, kg, g, cup, serving...) and the cost per ONE unit. Step 2: tap 🧰 beside a menu item and choose what each serving uses. Net sales are computed automatically.</small>${mnames().length?'':'<button class="btn g" onclick="exMats()">Quick start: add Food container, Spoon, Fork</button>'}
 ${mnames().map((n,j)=>`<div class=row><span style="flex:1">${esc(n)}</span><input style="width:62px" placeholder="unit" value="${esc(S.units[n]||'pc')}" onchange="setUnit(${j},this.value)"><input type=number step=any style="width:84px" placeholder="₱ per unit" value="${S.costs[n]||''}" onchange="setCost(${j},this.value)"><button class="btn s r" onclick="delMat(${j})">✕</button></div>`).join('')}
 <button class="btn g" onclick="addCost()">+ Add material cost</button>
+<h3>🎟 Vouchers</h3><small>Create codes the cashier can pick at checkout (₱ off or % off). A customer can use several vouchers on one order. Each voucher works ONCE: after it is used it turns gray here and disappears from the checkout list. Raise "Uses" only for a voucher that can be used several times.</small>
+${S.vouchers.map((v,j)=>{const u=vleft(v)<=0;return `<div style="${u?'opacity:.45':''}"><div class=row><input placeholder="Code e.g. FREE50" value="${esc(v.code)}" onchange="vSet(${j},'code',this.value.trim())"><select style="width:60px" onchange="vSet(${j},'type',this.value)"><option ${v.type=='₱'?'selected':''}>₱</option><option ${v.type=='%'?'selected':''}>%</option></select><input type=number step=any style="width:70px" placeholder="Value" value="${v.val||''}" onchange="vSet(${j},'val',+this.value)"><input type=number min=1 style="width:56px" placeholder="Uses" value="${vmax(v)}" onchange="vSet(${j},'max',Math.max(1,+this.value||1))"><button class="btn s r" onclick="vDel(${j})">✕</button></div><small>${vused(v.code)} of ${vmax(v)} used${u?' · ✔ USED, no longer shown at checkout':''}</small></div>`}).join('')}
+<button class="btn g" onclick="vAdd()">+ Add voucher</button>
 <h3>E-wallet QR</h3>${S.qr?`<img src="${S.qr}" style="max-width:160px"><br>`:''}<input type=file accept="image/*" onchange="qr(this.files[0])">
 <h3>Shared sync (Google Sheet link)</h3><small>Paste the Web App URL from the setup guide so all phones share orders.</small>
-<input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="link(this.value)">`}
+<input placeholder="https://script.google.com/macros/s/.../exec" value="${esc(S.url)}" onchange="link(this.value)">${S.url?`<p><small>Google script: ${S.ver==='v10'?'v10 ✓ up to date':(S.ver||'old version')+' ⚠ NOT up to date. Paste the newest Code.gs, then Deploy → Manage deployments → ✏️ Edit → New version → Deploy.'}</small></p>`:''}`}
+const mcost=m=>(m.mats||[]).reduce((t,x)=>t+x.q*(S.costs[x.n]||0),0);
 const mnames=()=>[...new Set([...S.menu.flatMap(m=>(m.mats||[]).map(x=>x.n)),...Object.keys(S.costs)])].filter(Boolean).sort();
+function vAdd(){S.vouchers.push({code:'VOUCHER'+(S.vouchers.length+1),type:'₱',val:50,max:1});pushMenu();render()}
+function vSet(j,k,v){if(k=='code'&&(!v||v.includes(',')||S.vouchers.some((x,i)=>i!=j&&x.code==v))){alert('Each voucher needs its own code (no commas).');return render()}S.vouchers[j][k]=v;pushMenu()}
+function vDel(j){if(confirm('Remove this voucher?')){S.vouchers.splice(j,1);pushMenu();render()}}
 function setUnit(j,v){S.units[mnames()[j]]=v.trim()||'pc';pushMenu()}
 function setCost(j,v){S.costs[mnames()[j]]=+v||0;pushMenu()}
 function addCost(){matNew()}
@@ -132,7 +154,7 @@ function mats(i){const m=S.menu[i];m.mats=(m.mats||[]).filter(x=>x.n);const N=mn
 $('#md').innerHTML=`<div><h3>Materials for 1 ${esc(m.name)}</h3><small>Choose each material or ingredient, then type how much ONE serving uses (decimals are fine, e.g. 0.15 kg rice). Each sale deducts these from inventory and counts their cost.</small>
 ${m.mats.map((x,j)=>`<div class=row><select onchange="S.menu[${i}].mats[${j}].n=this.value;pushMenu();mats(${i})">${N.map(a=>`<option ${a==x.n?'selected':''}>${esc(a)}</option>`).join('')}</select><input type=number step=any style="width:70px" value="${x.q}" onchange="S.menu[${i}].mats[${j}].q=+this.value||1;pushMenu();mats(${i})"><small style="min-width:84px">${esc(S.units[x.n]||'pc')} · ${fmt(x.q*(S.costs[x.n]||0))}</small><button class="btn s r" onclick="S.menu[${i}].mats.splice(${j},1);pushMenu();mats(${i})">✕</button></div>`).join('')||'<p><small>No materials yet. Tap a button below.</small></p>'}
 <div class=row><button class="btn g" onclick="addMat(${i})">+ Add from my list</button><button class="btn g" onclick="matNew(${i})">+ New material</button></div>
-<div class=card>Ingredient + material cost for 1: <b>${fmt(cps)}</b><br>Price ${fmt(m.price)} → left after materials: <b>${fmt(m.price-cps)}</b></div>
+<div class=card>Ingredient + material cost for 1: <b>${fmt(cps)}</b><br>Price ${fmt(m.price)} → left after materials: <b>${fmt(m.price-cps)}</b>${m.mats.some(x=>!S.costs[x.n])?'<br><small>⚠ Some items still have ₱0 cost. Set it in Settings → Material costs.</small>':''}</div>
 <button class="btn" onclick="closeMd();render()">Done</button></div>`}
 function qr(f){if(!f)return;const im=new Image();im.onload=()=>{const k=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);S.qr=c.toDataURL('image/jpeg',.85);save();api({a:'settings',menu:S.menu,qr:S.qr});render()};im.src=URL.createObjectURL(f)}
 // ---- shell ----
